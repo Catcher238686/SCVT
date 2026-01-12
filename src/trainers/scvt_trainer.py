@@ -74,7 +74,7 @@ class SCVTTrainer:
             data_config['val_scene_ids'] = all_scenes[split_idx:]
             
             logger.info(f"自动划分场景: {len(data_config['train_scene_ids'])} 训练, {len(data_config['val_scene_ids'])} 验证")
-        
+
         # 创建训练数据集
         self.train_dataset = SCVTAttentionFusionDataset(
             drone_data_root=data_config['drone_data_root'],
@@ -85,8 +85,9 @@ class SCVTTrainer:
             satellite_image_size=data_config['satellite_image_size'],
             augment=True,
             normalize=True,
+            augmentation_config=data_config.get('augmentation', {}),
         )
-        
+
         # 创建验证数据集
         self.val_dataset = SCVTAttentionFusionDataset(
             drone_data_root=data_config['drone_data_root'],
@@ -97,6 +98,7 @@ class SCVTTrainer:
             satellite_image_size=data_config['satellite_image_size'],
             augment=False,
             normalize=True,
+            augmentation_config=data_config.get('augmentation', {}),
         )
         
         # 创建分布式采样器（如果需要）
@@ -412,6 +414,8 @@ class SCVTTrainer:
             
         Returns:
             类别损失值
+            
+        计算类别损失 - 添加类别权重以解决不平衡问题
         """
         b, num_q, num_cls = class_logits.shape
         class_logits_flat = class_logits.reshape(b * num_q, num_cls)
@@ -431,12 +435,8 @@ class SCVTTrainer:
         class_targets = torch.tensor(class_targets, dtype=torch.long, device=self.device)
         
         # 确保标签数量与logits一致
-        if len(class_targets) != class_logits_flat.shape[0]:
-            # 备选方案：基于分割掩码的类别
-            class_label = (segmentation_mask.sum(dim=[1, 2]) > 0).long()
-            class_targets = class_label.unsqueeze(1).expand(-1, num_q).reshape(-1).to(self.device)
-        
-        return F.cross_entropy(class_logits_flat, class_targets)
+        class_weights = torch.tensor([0.1, 1.0, 1.0][:num_cls], device=self.device)
+        return F.cross_entropy(class_logits_flat, class_targets, weight=class_weights)
     
     @torch.no_grad()
     def validate(self) -> float:

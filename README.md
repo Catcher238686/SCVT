@@ -1,44 +1,104 @@
-# S-CVT Attention Fusion 代码库说明
+# S-CVT Attention Fusion 代码库
+
+一个专业的深度学习框架，用于无人机-卫星多视角图像融合与建筑物实例分割。
 
 ## 1. 项目概述
 
-S-CVT Attention Fusion 是一个基于原始 CVT（Cross-View Transformers）的逐层注意力融合模型，用于无人机和卫星图像的联合处理与分析。该模型支持稀疏多视角注意力、卫星图像融合和实例分割等功能。
+**S-CVT Attention Fusion** 是一个基于原始 CVT（Cross-View Transformers）改进的逐层注意力融合模型，专门设计用于无人机(Drone)和卫星(Satellite)图像的联合处理与分析。该项目实现了一个生产级的计算机视觉应用，支持多种先进特性。
+
+### 项目统计
+
+| 指标 | 数值 |
+|------|------|
+| 代码行数 | 2,794 行 Python |
+| 源文件数 | 14 个 |
+| 核心模块 | 5 个 |
+| 当前分支 | restructure |
+| 项目阶段 | 测试和完善阶段 |
 
 ### 主要特点
 
-- 支持**稀疏多视角注意力**，降低计算复杂度
-- 实现**卫星图像和无人机图像的融合**
-- 集成**Mask2Former**进行实例分割
-- 支持**梯度累积**和**混合精度训练**
-- 支持**分布式训练**（DDP 和 FSDP）
-- 提供**灵活的配置管理**和**检查点管理**
+- **稀疏多视角注意力**：自定义CUDA优化实现，只保留Top-K注意力权重，显著降低计算复杂度
+- **多模态融合**：逐层卫星图像和无人机图像的特征融合
+- **实例分割**：集成Mask2Former架构进行高精度建筑物实例分割
+- **内存优化**：梯度累积、混合精度训练、稀疏计算支持
+- **分布式训练**：完整支持DDP和FSDP分布式训练
+- **灵活配置**：基于YAML的集中式参数管理
+- **模块化设计**：清晰的职责分离，易于维护和扩展
 
-## 2. 目录结构
+## 2. 项目架构
+
+### 2.1 系统流程图
+
+```
+输入数据 (多视角无人机图像 + 卫星图像)
+    ↓
+[数据处理模块] - 图像加载、预处理、数据增强
+    ↓
+[无人机编码器] - 多视角特征提取 → BEV特征生成
+    ↓
+[跨视角注意力] - 几何约束 + 稀疏注意力机制
+    ↓
+[卫星编码器] - 卫星图像特征提取
+    ↓
+[融合模块] - BEV与卫星特征融合
+    ↓
+[Mask2Former分割头] - 50个查询，实例级别预测
+    ↓
+输出：建筑物实例分割掩码和分类结果
+```
+
+### 2.2 目录结构
 
 ```
 SCVT/
-├── configs/                  # 配置文件目录
-│   └── default.yaml         # 默认训练配置文件
-├── scripts/                  # 训练脚本目录
-│   └── train_scvt_attention_fusion.py # 主训练脚本
-└── src/                      # 核心源代码目录
-    ├── data/               # 数据处理模块
-    │   └── scvt_attention_fusion_dataset.py # 数据集实现
-    ├── models/             # 模型模块
-    │   ├── scvt_attention_fusion_sparse.py # 核心模型实现
-    │   └── model_factory.py # 模型创建工厂
-    ├── losses/             # 损失函数模块
-    │   └── mask2former_loss.py # Mask2Former损失实现
-    ├── trainers/           # 训练器模块
-    │   └── scvt_trainer.py # 核心训练器
-    └── utils/              # 工具函数模块
-        ├── config.py       # 配置管理
-        └── distributed.py  # 分布式训练工具
+├── README.md                          # 项目文档
+├── train.log                          # 训练日志
+├── configs/                           # 配置文件目录
+│   └── default.yaml                   # 默认训练配置
+├── scripts/                           # 脚本目录
+│   ├── train_scvt_attention_fusion.py # 训练入口脚本 (84行)
+│   └── infer_scvt_attention_fusion.py # 推理脚本 (80+行)
+├── src/                               # 核心源代码 (2794行)
+│   ├── data/                          # 数据处理模块
+│   │   ├── scvt_attention_fusion_dataset.py # 数据集实现
+│   │   └── dataloader_utils.py               # 数据加载工具
+│   ├── models/                        # 模型模块 (6个文件)
+│   │   ├── scvt_attention_fusion_sparse.py  # 核心模型
+│   │   ├── cross_view_attention.py          # 跨视角注意力
+│   │   ├── sparse_attention.py              # 稀疏注意力CUDA实现
+│   │   ├── bev_embedding.py                 # BEV嵌入模块
+│   │   ├── fusion_modules.py                # 融合模块
+│   │   └── model_factory.py                 # 模型工厂类
+│   ├── losses/                        # 损失函数模块
+│   │   └── mask2former_loss.py        # Mask2Former损失
+│   ├── trainers/                      # 训练器模块
+│   │   └── scvt_trainer.py            # 核心训练器 (400+行)
+│   └── utils/                         # 工具模块
+│       ├── config.py                  # YAML配置管理
+│       └── distributed.py             # 分布式训练工具
+├── logs/                              # 训练日志目录
+├── test_infer_results/                # 推理结果存储
+└── .git/                              # 版本控制
 ```
 
-## 3. 核心模块说明
+## 3. 技术栈
 
-### 3.1 配置管理 (`src/utils/config.py`)
+| 类别 | 技术 | 版本 |
+|------|------|------|
+| **深度学习框架** | PyTorch | ≥1.12.0 |
+| **计算机视觉** | torchvision | ≥0.13.0 |
+| **图像处理** | OpenCV, PIL | 最新 |
+| **数据增强** | albumentations | ≥1.1.0 |
+| **配置管理** | PyYAML | ≥6.0 |
+| **张量操作** | einops | 最新 |
+| **评价指标** | torchmetrics | 最新 |
+| **进度显示** | tqdm | 最新 |
+| **数值计算** | numpy | ≥1.21.0 |
+
+## 4. 核心模块说明
+
+### 4.1 配置管理 (`src/utils/config.py`)
 
 **功能**：负责加载和解析YAML配置文件，提供统一的配置访问接口。
 
@@ -59,7 +119,7 @@ batch_size = config['training']['batch_size']
 num_epochs = config['training']['num_epochs']
 ```
 
-### 3.2 数据处理 (`src/data/scvt_attention_fusion_dataset.py`)
+### 4.2 数据处理 (`src/data/scvt_attention_fusion_dataset.py`)
 
 **功能**：实现数据集加载、预处理和数据增强，支持无人机和卫星图像的联合加载。
 
@@ -68,92 +128,118 @@ num_epochs = config['training']['num_epochs']
 - `custom_collate_fn`：自定义数据收集函数，处理不同大小的掩码和标注
 - `create_dataloaders`：创建训练和验证数据加载器
 
-**主要功能**：
-- 多视角无人机图像加载
-- 卫星图像加载
+**核心功能**：
+- 多视角无人机图像加载（可配置采样数量）
+- 卫星图像加载和对齐
 - 相机内外参处理
-- 建筑物掩码生成
-- 实例分割掩码生成
-- 数据增强支持
+- 建筑物掩码和实例分割标签生成
+- 数据增强：随机翻转、颜色抖动、高斯模糊等
+- 场景自动划分为训练/验证集（8:2比例）
+- ImageNet标准化支持
 
-### 3.3 模型设计 (`src/models/`)
+### 4.3 模型设计 (`src/models/`)
 
 **功能**：包含模型定义和创建工厂，支持灵活的模型配置。
 
-#### 3.3.1 核心模型 (`scvt_attention_fusion_sparse.py`)
+#### 4.3.1 核心模型 (`scvt_attention_fusion_sparse.py`)
 
-**主要组件**：
-- `SCVTAttentionFusion` 类：核心模型实现
-- `SparseAttentionFunction`：自定义稀疏注意力实现
-- `CrossViewAttention`：跨视角注意力模块
-- `SatelliteEncoder`：卫星图像编码器
-- `FusionModule`：特征融合模块
+**主要架构组件**：
+
+1. **SCVTAttentionFusion** - 整体模型框架
+   - 无人机编码器：多视角图像 → BEV特征
+   - 卫星编码器：卫星图像 → 空间特征
+   - 融合模块：特征维度对齐和融合
+   - Mask2Former分割头：50个查询，9层Transformer解码器
+
+2. **CrossViewAttention** - 跨视角注意力模块
+   - 几何约束与注意力机制结合
+   - 可配置的4个注意力头
+   - 稀疏注意力选项支持
+   - Skip连接设计
+
+3. **SparseAttentionFunction** - 自定义CUDA优化稀疏注意力
+   - 双重分块策略（Query块 × Key块）
+   - 只保存Top-K注意力权重
+   - 内存高效的反向传播
+   - 可配置的稀疏比例（默认0.05）
+
+4. **BEVEmbedding** - 学习的BEV先验
+   - 可学习的BEV特征图初始化
+   - 高斯核编码
+   - 齐次坐标变换
+
+5. **SatelliteFusion** - 特征融合模块
+   - 卫星和BEV特征维度对齐
+   - 拼接+卷积融合策略
+   - 分辨率自适应插值
+
+6. **Mask2FormerHead** - 实例分割头
+   - 50个可学习的查询（queries）
+   - 9层Transformer解码器
+   - 多尺度特征融合
+   - 支持可配置输出分辨率
+
+#### 4.3.2 模型工厂 (`model_factory.py`)
 
 **主要功能**：
-- 稀疏多视角注意力计算
-- 逐层特征融合
-- 卫星图像和无人机图像融合
-- Mask2Former实例分割头
+- `create_scvt_model()`：创建完整的S-CVT模型
+- `create_resnet_backbone()`：创建ResNet50无人机编码器
+- `create_satellite_encoder()`：创建卫星图像编码器
 
-#### 3.3.2 模型工厂 (`model_factory.py`)
-
-**主要组件**：
-- `create_scvt_model`：创建S-CVT Attention Fusion模型
-- `create_resnet_backbone`：创建ResNet50骨干网络
-- `create_satellite_encoder`：创建卫星图像编码器
-
-**功能**：根据配置动态创建和配置模型，处理模型的不同组件和参数。
-
-### 3.4 损失函数 (`src/losses/mask2former_loss.py`)
+### 4.4 损失函数 (`src/losses/mask2former_loss.py`)
 
 **功能**：实现Mask2Former的损失函数，支持实例感知的损失计算。
 
-**主要组件**：
-- `compute_instance_aware_loss`：实例感知的掩码损失
-- `compute_dice_loss`：Dice损失
-- `compute_ce_loss`：交叉熵损失
-- `compute_combined_loss`：组合损失
-- `compute_mask_loss`：掩码损失
+**主要损失函数**：
+- `compute_instance_aware_loss()`：实例感知的掩码损失
+- `compute_dice_loss()`：Dice系数损失（处理类别不均衡）
+- `compute_ce_loss()`：交叉熵损失
+- `compute_combined_loss()`：组合损失（默认Dice:CE=50:50）
+- `compute_mask_loss()`：针对多查询的掩码损失
 
 **设计特点**：
-- 支持实例级别的损失计算
-- 实现贪心匹配算法，将预测掩码分配到真实实例
-- 支持未匹配查询的背景损失计算
+- 实例级别的损失计算
+- 贪心匹配算法将预测掩码分配到真实实例
+- 未匹配查询的背景损失计算
 
-### 3.5 训练器 (`src/trainers/scvt_trainer.py`)
+### 4.5 训练器 (`src/trainers/scvt_trainer.py`)
 
-**功能**：整合数据加载、模型训练、验证和检查点管理等功能，实现完整的训练流程。
+**功能**：整合数据加载、模型训练、验证和检查点管理，实现完整的训练流程。
 
-**主要组件**：
-- `SCVTTrainer` 类：训练器核心实现
-- 训练循环：实现完整的训练流程
-- 验证流程：在每个epoch后执行验证
-- 检查点管理：保存和恢复训练状态
+**核心类**：`SCVTTrainer` （约400行代码）
 
 **主要功能**：
-- 数据加载器初始化
-- 模型创建与配置
-- 分布式训练支持
-- 梯度累积和混合精度训练
-- 学习率调度
-- 检查点保存和恢复
-- 日志记录
+1. **数据处理**：初始化训练/验证数据加载器
+2. **模型配置**：创建模型并配置参数
+3. **优化器设置**：Adam优化器、学习率调度器配置
+4. **混合精度**：支持自动混合精度(AMP)训练
+5. **分布式支持**：DDP和FSDP分布式训练
+6. **梯度累积**：可配置梯度累积步数（默认8步）
+7. **检查点管理**：自动保存最优模型和最新模型
+8. **日志记录**：详细的训练日志和指标跟踪
 
-### 3.6 分布式训练工具 (`src/utils/distributed.py`)
+**训练工作流**：
+```
+初始化配置 → 创建数据加载器 → 创建模型 → 设置优化器
+  → 学习率预热 → 训练循环 → 验证 → 检查点保存 → 学习率调度
+```
+
+### 4.6 分布式训练工具 (`src/utils/distributed.py`)
 
 **功能**：提供分布式训练的初始化和辅助功能。
 
-**主要组件**：
-- `init_distributed_mode`：初始化分布式训练环境
-- `setup_for_distributed`：设置分布式训练的打印行为
-- `is_main_process`：检查是否为主进程
-- `get_rank`：获取当前进程的rank
-- `get_world_size`：获取分布式世界大小
-- `cleanup_distributed`：清理分布式训练资源
+**主要接口**：
+- `init_distributed_mode()`：初始化分布式环境
+- `is_main_process()`：判断当前进程是否为主进程
+- `get_rank()`：获取当前进程的rank编号
+- `get_world_size()`：获取分布式总进程数
+- `cleanup_distributed()`：清理分布式资源
 
-## 4. 配置说明
+## 5. 配置说明
 
-### 4.1 配置文件结构
+## 5. 配置说明
+
+### 5.1 配置文件结构
 
 配置文件采用YAML格式，主要分为以下几个部分：
 
@@ -162,78 +248,115 @@ num_epochs = config['training']['num_epochs']
 data:
   drone_data_root: "/data/wangcheng/dataset/university-test/D"
   satellite_data_root: "/data/wangcheng/dataset/university-test/S"
-  # 其他数据参数...
+  drone_image_size: [384, 384]
+  satellite_image_size: [384, 384]
+  num_sample_images: 10          # 每场景采样的无人机图像数
+  num_workers: 2                 # 数据加载线程数
 
 # 模型配置
 model:
-  num_classes: 2
-  model_dim: 128
-  # 其他模型参数...
+  num_classes: 2                 # 分类数（建筑/非建筑）
+  model_dim: 128                 # 特征维度
+  bev:
+    bev_height: 80               # BEV空间高度
+    bev_width: 80                # BEV空间宽度
+    h_meters: 100.0              # 实际覆盖高度
+    w_meters: 100.0              # 实际覆盖宽度
+  cross_view:
+    heads: 4                      # 注意力头数
+    dim_head: 32                  # 每个头的维度
+  fusion:
+    sat_dim: 2048                 # 卫星编码器输出维度
+    fusion_dim: 256               # 融合后维度
+  sparse:
+    use_sparse: true
+    sparse_ratio: 0.05            # 只保留5%的注意力权重
 
 # 训练配置
 training:
   batch_size: 1
   num_epochs: 50
-  # 其他训练参数...
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_epochs: 5               # 学习率预热
+  gradient_accumulation_steps: 8 # 梯度累积步数
+  gradient_clip_norm: 1.0        # 梯度裁剪
+  use_ddp: true                  # DDP分布式训练
+  use_mixed_precision: false     # 混合精度（可选）
 
 # 路径配置
 paths:
-  checkpoint_dir: "checkpoints/scvt_attention_fusion"
+  checkpoint_dir: "/data/wangcheng/cvt-checkpoints/scvt_attention_fusion"
   log_dir: "logs/scvt_attention_fusion"
-  # 其他路径参数...
 ```
 
-### 4.2 主要配置项说明
+### 5.2 配置项详解
 
 #### 数据配置 (`data`)
 
-| 配置项 | 说明 | 默认值 |
-|-------|------|--------|
-| `drone_data_root` | 无人机数据根目录 | `/data/wangcheng/dataset/university-test/D` |
-| `satellite_data_root` | 卫星数据根目录 | `/data/wangcheng/dataset/university-test/S` |
-| `drone_image_size` | 无人机图像尺寸 | `[384, 384]` |
-| `satellite_image_size` | 卫星图像尺寸 | `[384, 384]` |
-| `num_sample_images` | 每个场景采样的无人机图像数量 | `10` |
-| `num_workers` | 数据加载工作线程数 | `2` |
+| 配置项 | 说明 | 默认值 | 类型 |
+|-------|------|--------|------|
+| `drone_data_root` | 无人机数据根目录 | `/data/wangcheng/dataset/university-test/D` | str |
+| `satellite_data_root` | 卫星数据根目录 | `/data/wangcheng/dataset/university-test/S` | str |
+| `drone_image_size` | 无人机图像尺寸 | `[384, 384]` | list |
+| `satellite_image_size` | 卫星图像尺寸 | `[384, 384]` | list |
+| `num_sample_images` | 每个场景采样的无人机图像数量 | `10` | int |
+| `num_workers` | 数据加载工作线程数 | `2` | int |
 
 #### 模型配置 (`model`)
 
-| 配置项 | 说明 | 默认值 |
-|-------|------|--------|
-| `num_classes` | 类别数量 | `2` |
-| `model_dim` | 模型特征维度 | `128` |
-| `bev.bev_height` | BEV高度 | `80` |
-| `bev.bev_width` | BEV宽度 | `80` |
-| `cross_view.heads` | 注意力头数 | `4` |
-| `cross_view.dim_head` | 每个注意力头的维度 | `32` |
-| `fusion.sat_dim` | 卫星图像编码器输出维度 | `2048` |
-| `fusion.fusion_dim` | 融合后的特征维度 | `256` |
+| 配置项 | 说明 | 默认值 | 影响 |
+|-------|------|--------|------|
+| `num_classes` | 分割类别数 | `2` | 输出通道数 |
+| `model_dim` | 模型基础特征维度 | `128` | 内存占用、计算量 |
+| `bev.bev_height` | BEV特征图高度 | `80` | 空间分辨率 |
+| `bev.bev_width` | BEV特征图宽度 | `80` | 空间分辨率 |
+| `cross_view.heads` | 注意力头数 | `4` | 计算复杂度 |
+| `cross_view.dim_head` | 每个头的维度 | `32` | 表示能力 |
+| `fusion.sat_dim` | 卫星特征维度 | `2048` | 特征提取能力 |
+| `sparse.sparse_ratio` | 稀疏比例 | `0.05` | 内存/精度权衡 |
 
 #### 训练配置 (`training`)
 
-| 配置项 | 说明 | 默认值 |
-|-------|------|--------|
-| `batch_size` | 批大小 | `1` |
-| `num_epochs` | 训练轮数 | `50` |
-| `learning_rate` | 学习率 | `0.001` |
-| `weight_decay` | 权重衰减 | `0.0001` |
-| `warmup_epochs` | 学习率预热轮数 | `5` |
-| `gradient_accumulation_steps` | 梯度累积步数 | `8` |
-| `use_sparse` | 是否使用稀疏注意力 | `true` |
-| `sparse_ratio` | 稀疏比例 | `0.05` |
-| `use_mixed_precision` | 是否使用混合精度训练 | `false` |
+| 配置项 | 说明 | 默认值 | 调优建议 |
+|-------|------|--------|----------|
+| `batch_size` | 批大小 | `1` | 根据显存调整，通常8-32 |
+| `num_epochs` | 训练轮数 | `50` | 数据集大小决定 |
+| `learning_rate` | 学习率 | `0.001` | 监控损失曲线调整 |
+| `weight_decay` | L2正则化 | `0.0001` | 防止过拟合 |
+| `warmup_epochs` | 预热轮数 | `5` | 通常为总轮数的10% |
+| `gradient_accumulation_steps` | 梯度累积 | `8` | 模拟更大批量 |
+| `sparse_ratio` | 稀疏比例 | `0.05` | 降低显存占用 |
+| `use_mixed_precision` | 混合精度 | `false` | 加速训练，降低显存 |
 
-### 4.3 配置调整方法
+### 5.3 性能优化配置
 
-要调整训练参数，只需编辑 `configs/default.yaml` 文件，修改相应的配置项即可。例如，要调整训练轮数和学习率：
-
+**针对显存不足**：
 ```yaml
 training:
-  num_epochs: 100  # 将训练轮数从50改为100
-  learning_rate: 0.0005  # 将学习率从0.001改为0.0005
+  batch_size: 1                    # 减小批大小
+  gradient_accumulation_steps: 16  # 增加梯度累积
+  use_mixed_precision: true        # 启用混合精度
+model:
+  model_dim: 64                    # 减小特征维度
+  sparse:
+    sparse_ratio: 0.1              # 增加稀疏比例
 ```
 
-## 5. 训练流程
+**针对精度不足**：
+```yaml
+training:
+  batch_size: 4                    # 增加批大小
+  gradient_accumulation_steps: 4   # 减少梯度累积
+  learning_rate: 0.0005            # 降低学习率
+  warmup_epochs: 10                # 增加预热阶段
+model:
+  model_dim: 256                   # 增加特征维度
+  sparse:
+    sparse_ratio: 0.01             # 减少稀疏比例
+```
+
+## 6. 训练流程
 
 ### 5.1 基本训练命令
 
@@ -273,31 +396,105 @@ python scripts/train_scvt_attention_fusion.py --no-sparse
 python scripts/train_scvt_attention_fusion.py --resume checkpoints/scvt_attention_fusion/best_model.pth
 ```
 
-## 6. 代码重构说明
+## 6. 训练和推理详解
 
-### 6.1 重构前的代码结构
+### 6.1 训练入口脚本 (`scripts/train_scvt_attention_fusion.py`)
 
-重构前，所有代码都集中在单个脚本 `train_scvt_attention_fusion.py` 中，代码结构混乱，难以维护和扩展。
+**文件大小**：84行代码
 
-### 6.2 重构后的代码结构
+**功能**：
+- 命令行参数解析
+- 分布式训练初始化
+- 配置加载与命令行覆盖
+- 输出目录创建
+- 训练器启动
 
-重构后，代码被组织成清晰的模块化结构，每个模块负责特定的功能，实现了良好的职责分离。
+**支持的命令行参数**：
 
-### 6.3 重构带来的改进
+```bash
+python scripts/train_scvt_attention_fusion.py \
+  --config default.yaml           # 配置文件名（相对于configs目录）
+  --resume checkpoint.pth          # 从检查点恢复
+  --use-sparse                    # 启用稀疏注意力（默认）
+  --no-sparse                     # 禁用稀疏注意力
+  --sparse-ratio 0.1              # 设置稀疏比例
+  --dist-url 'tcp://127.0.0.1:29500'  # 分布式初始化URL
+```
 
-1. **模块化设计**：将代码分解为多个模块，每个模块职责明确，易于维护和扩展
-2. **集中化配置**：使用YAML配置文件管理所有训练参数，便于版本控制和参数调整
-3. **清晰的职责分离**：
-   - 配置管理：负责配置加载和解析
-   - 数据处理：负责数据加载和预处理
-   - 模型设计：负责模型定义和创建
-   - 损失函数：负责损失计算
-   - 训练器：负责训练流程实现
-4. **提高了代码的可复用性**：各个模块可以独立复用，便于测试和调试
-5. **支持分布式训练**：实现了完整的分布式训练支持
-6. **降低了代码的复杂度**：将复杂的训练逻辑分解为多个简单的模块
+**典型用法**：
 
-## 7. 核心 API 说明
+```bash
+# 基本训练
+python scripts/train_scvt_attention_fusion.py
+
+# 分布式训练（4个GPU）
+torchrun --nproc_per_node=4 scripts/train_scvt_attention_fusion.py
+
+# 自定义稀疏比例
+python scripts/train_scvt_attention_fusion.py --sparse-ratio 0.1
+
+# 从检查点恢复
+python scripts/train_scvt_attention_fusion.py --resume logs/scvt_attention_fusion/best_model.pth
+```
+
+### 6.2 推理脚本 (`scripts/infer_scvt_attention_fusion.py`)
+
+**文件大小**：80+行代码
+
+**核心功能**：
+1. **模型加载**：支持加载分布式训练的模型
+2. **数据加载**：创建测试数据加载器
+3. **推理执行**：逐批次前向传播
+4. **评价指标**：计算mIoU、AP等指标
+5. **结果保存**：可视化并保存推理结果
+
+**推理流程**：
+
+```
+加载检查点 → 创建模型 → 模型设置为评估模式
+  → 加载测试数据 → 执行前向传播 → 计算评价指标
+  → 生成可视化结果 → 保存到文件
+```
+
+**使用示例**：
+
+```bash
+# 基本推理
+python scripts/infer_scvt_attention_fusion.py \
+  --checkpoint logs/scvt_attention_fusion/best_model.pth
+
+# 指定输出目录
+python scripts/infer_scvt_attention_fusion.py \
+  --checkpoint logs/scvt_attention_fusion/best_model.pth \
+  --output-dir test_infer_results
+```
+
+**输出内容**：
+- 实例分割掩码
+- 分类置信度图
+- 评价指标（mIoU、AP、F1-Score）
+- 可视化结果图像
+
+## 7. 代码重构与改进
+
+### 7.1 重构演变
+
+**重构前**：单一脚本模式，代码混乱，难以维护
+
+**重构后**：模块化结构，代码清晰，易于扩展
+
+### 7.2 重构带来的改进
+
+| 改进方面 | 具体表现 |
+|---------|---------|
+| **模块化设计** | 5个独立模块，职责清晰 |
+| **配置管理** | YAML集中式配置，易于版本控制 |
+| **代码复用** | 各模块独立使用，便于测试 |
+| **分布式支持** | 完整的DDP/FSDP支持 |
+| **可维护性** | 代码行数：2794行，清晰的职责分离 |
+| **扩展性** | 易于添加新的损失函数、模型、数据增强 |
+
+## 8. 核心 API 说明
 
 ### 7.1 配置加载
 

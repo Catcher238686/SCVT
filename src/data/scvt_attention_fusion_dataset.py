@@ -46,6 +46,8 @@ class SCVTAttentionFusionDataset(Dataset):
         # 数据增强
         augment: bool = False,
         normalize: bool = True,
+        # 数据增强配置
+        augmentation_config: Optional[Dict] = None,
     ):
         """
         Args:
@@ -58,6 +60,7 @@ class SCVTAttentionFusionDataset(Dataset):
             satellite_image_size: 卫星图像尺寸 (H, W)
             augment: 是否启用数据增强
             normalize: 是否使用ImageNet标准化
+            augmentation_config: 数据增强配置字典，包含各种增强参数
         """
         self.drone_data_root = Path(drone_data_root)
         self.satellite_data_root = Path(satellite_data_root)
@@ -67,19 +70,15 @@ class SCVTAttentionFusionDataset(Dataset):
         self.random_sample = random_sample
         self.augment = augment
         self.normalize = normalize
+        self.augmentation_config = augmentation_config or {}
 
         # 图像预处理
         drone_transform_list = []
         sat_transform_list = []
 
         # 数据增强
-        if augment:
-            aug_transforms = [
-                T.RandomHorizontalFlip(p=0.5),
-                T.RandomVerticalFlip(p=0.5),
-                T.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1),
-                T.RandomApply([T.GaussianBlur(kernel_size=3)], p=0.2)
-            ]
+        if augment and self.augmentation_config.get('enabled', True):
+            aug_transforms = self._build_augmentation_transforms()
             drone_transform_list.extend(aug_transforms)
             sat_transform_list.extend(aug_transforms)
 
@@ -114,6 +113,57 @@ class SCVTAttentionFusionDataset(Dataset):
         print(f"  - Drone image size: {drone_image_size}")
         print(f"  - Satellite image size: {satellite_image_size}")
         print(f"  - Data augmentation: {augment}")
+
+    def _build_augmentation_transforms(self) -> List:
+        """
+        根据配置文件构建数据增强变换列表
+
+        Returns:
+            增强变换列表
+        """
+        aug_transforms = []
+
+        # 水平翻转
+        h_flip_cfg = self.augmentation_config.get('horizontal_flip', {})
+        if h_flip_cfg.get('enabled', True):
+            prob = h_flip_cfg.get('probability', 0.5)
+            aug_transforms.append(T.RandomHorizontalFlip(p=prob))
+
+        # 竖直翻转
+        v_flip_cfg = self.augmentation_config.get('vertical_flip', {})
+        if v_flip_cfg.get('enabled', True):
+            prob = v_flip_cfg.get('probability', 0.5)
+            aug_transforms.append(T.RandomVerticalFlip(p=prob))
+
+        # 颜色抖动
+        cj_cfg = self.augmentation_config.get('color_jitter', {})
+        if cj_cfg.get('enabled', True):
+            brightness = cj_cfg.get('brightness', 0.2)
+            contrast = cj_cfg.get('contrast', 0.2)
+            saturation = cj_cfg.get('saturation', 0.2)
+            hue = cj_cfg.get('hue', 0.1)
+            aug_transforms.append(
+                T.ColorJitter(
+                    brightness=brightness,
+                    contrast=contrast,
+                    saturation=saturation,
+                    hue=hue
+                )
+            )
+
+        # 高斯模糊
+        gb_cfg = self.augmentation_config.get('gaussian_blur', {})
+        if gb_cfg.get('enabled', True):
+            prob = gb_cfg.get('probability', 0.2)
+            kernel_size = gb_cfg.get('kernel_size', 3)
+            aug_transforms.append(
+                T.RandomApply(
+                    [T.GaussianBlur(kernel_size=kernel_size)],
+                    p=prob
+                )
+            )
+
+        return aug_transforms
 
     def _load_scene_pairs(self, scene_ids: Optional[List[str]]) -> List[Dict]:
         """加载所有匹配的场景对"""

@@ -10,11 +10,34 @@ data:
   train_scene_ids: null
   val_scene_ids: null
   drone_image_size: [384, 384]
-  satellite_image_size: [384, 384]
-  num_sample_images: 10
+  satellite_image_size: [512, 512]
+  num_sample_images: 15
   num_workers: 2
   pin_memory: true
   prefetch_factor: 1
+
+  # 数据增强配置
+  augmentation:
+    enabled: true                    # 是否启用数据增强
+    # 几何变换
+    horizontal_flip:
+      enabled: true
+      probability: 0.5               # 50%概率水平翻转
+    vertical_flip:
+      enabled: true
+      probability: 0.5               # 50%概率竖直翻转
+    # 颜色变换
+    color_jitter:
+      enabled: true
+      brightness: 0.2                # 亮度变化 ±20%
+      contrast: 0.2                  # 对比度变化 ±20%
+      saturation: 0.2                # 饱和度变化 ±20%
+      hue: 0.1                       # 色调变化 ±10%
+    # 模糊效果
+    gaussian_blur:
+      enabled: true
+      probability: 0.2               # 20%概率应用高斯模糊
+      kernel_size: 3                 # 3x3 模糊核
 
 # 模型配置
 model:

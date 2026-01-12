@@ -211,13 +211,14 @@ def compute_instance_aware_loss(
 
         # 未匹配查询学习背景
         unmatched_queries = set(range(num_queries)) - matched_queries
-        bg_mask = torch.ones(h, w, dtype=torch.float32, device=device)
-        for inst_id in instance_ids:
-            bg_mask[inst_mask == inst_id] = 0.0
+        
+        # 修改为全0目标
+        zeros_mask = torch.zeros(h, w, dtype=torch.float32, device=device)
 
         for q_idx in unmatched_queries:
             pred = pred_masks[q_idx]
-            bce = F.binary_cross_entropy_with_logits(pred, bg_mask)
+            # 计算BCE，目标是全0
+            bce = F.binary_cross_entropy_with_logits(pred, zeros_mask)
             total_loss += bce
             num_samples += 1
 

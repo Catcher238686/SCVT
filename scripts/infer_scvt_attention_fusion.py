@@ -146,7 +146,7 @@ def infer(model, batch):
 def visualize_results(batch, output, save_path):
     """
     可视化推理结果
-    
+
     Args:
         batch: 输入数据批次
         output: 模型输出
@@ -155,19 +155,40 @@ def visualize_results(batch, output, save_path):
     # 获取数据
     satellite_image = batch['satellite_image'][0].cpu()  # (3, H, W)
     segmentation_mask = batch['segmentation_mask'][0].cpu()  # (H, W)
-    
-    # 处理模型输出
+
+    # 从模型输出中提取 masks 和 class_logits
     masks = output['masks'][0].cpu()  # (num_queries, H, W)
     class_logits = output['class_logits'][0].cpu()  # (num_queries, num_classes+1)
-    
-    # 获取预测类别
-    pred_classes = class_logits.argmax(dim=1)  # (num_queries,)
-    
-    # 生成最终预测掩码（只保留前景）
+
+    # 调整 segmentation_mask 到 masks 的尺寸（解决尺寸不匹配问题）
+    target_size = masks.shape[1:]  # (H_mask, W_mask)
+    if segmentation_mask.shape != target_size:
+        segmentation_mask = F.interpolate(
+            segmentation_mask.unsqueeze(0).unsqueeze(0),
+            size=target_size,
+            mode='bilinear',
+            align_corners=False
+        ).squeeze(0).squeeze(0)
+
+    # 1. 先对 Class Logits 做 Softmax 得到概率
+    class_probs = F.softmax(class_logits, dim=-1)
+    pred_classes = class_probs.argmax(dim=1)
+    class_scores = class_probs.max(dim=1)[0] # 获取置信度
+
+    # 2. 对 Mask Logits 做 Sigmoid 得到概率
+    mask_probs = torch.sigmoid(masks)
+
+    # 生成最终预测掩码
     pred_mask = torch.zeros_like(segmentation_mask)
+
     for i in range(masks.shape[0]):
-        if pred_classes[i] == 1:  # 前景
-            pred_mask = torch.max(pred_mask, masks[i])
+        # 只有当预测为前景(1) 且 置信度足够高(例如 >0.5) 时才融合
+        if pred_classes[i] == 1 and class_scores[i] > 0.5:
+            # 使用 max 融合概率
+            pred_mask = torch.max(pred_mask, mask_probs[i])
+
+    # 最终二值化 (概率 > 0.5)
+    pred_mask = (pred_mask > 0.5).float()
     
     # 将图像转换为可视化格式
     def tensor_to_image(tensor):
@@ -215,24 +236,36 @@ def visualize_results(batch, output, save_path):
 def compute_metrics(output, batch):
     """
     计算评价指标
-    
+
     Args:
         output: 模型输出
         batch: 输入数据批次
-        
+
     Returns:
         评价指标字典
     """
     # 获取数据
     segmentation_mask = batch['segmentation_mask'][0].cpu()  # (H, W)
-    
+
     # 处理模型输出
     masks = output['masks'][0].cpu()  # (num_queries, H, W)
     class_logits = output['class_logits'][0].cpu()  # (num_queries, num_classes+1)
-    
+
+    # 调整 segmentation_mask 到 masks 的尺寸（解决尺寸不匹配问题）
+    # masks shape: (num_queries, H_mask, W_mask)
+    # segmentation_mask shape: (H_seg, W_seg)
+    target_size = masks.shape[1:]  # (H_mask, W_mask)
+    if segmentation_mask.shape != target_size:
+        segmentation_mask = F.interpolate(
+            segmentation_mask.unsqueeze(0).unsqueeze(0),  # (1, 1, H_seg, W_seg)
+            size=target_size,                             # (H_mask, W_mask)
+            mode='bilinear',
+            align_corners=False
+        ).squeeze(0).squeeze(0)  # (H_mask, W_mask)
+
     # 获取预测类别
     pred_classes = class_logits.argmax(dim=1)  # (num_queries,)
-    
+
     # 生成最终预测掩码（只保留前景）
     pred_mask = torch.zeros_like(segmentation_mask)
     for i in range(masks.shape[0]):
