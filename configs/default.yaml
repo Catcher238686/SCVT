@@ -5,6 +5,8 @@
 data:
   drone_data_root: "/data/wangcheng/dataset/university-test/D"
   satellite_data_root: "/data/wangcheng/dataset/university-test/S"
+  drone_data_root_test: "/data/wangcheng/dataset/university-test/D-test"
+  satellite_data_root_test: "/data/wangcheng/dataset/university-test/S-test"
   train_scene_ids: null
   val_scene_ids: null
   drone_image_size: [384, 384]

@@ -1,0 +1,4 @@
+Avg_IoU: 0.005635
+Avg_Precision: 0.079560
+Avg_Recall: 0.006075
+Avg_F1: 0.010603
