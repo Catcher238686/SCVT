@@ -17,9 +17,12 @@ from PIL import Image
 
 import cv2
 import torch
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset
 import torchvision.transforms as T
 import torch.nn.functional as F
+
+# 从dataloader_utils导入工具函数
+from src.data.dataloader_utils import create_dataloaders
 
 
 class SCVTAttentionFusionDataset(Dataset):
@@ -499,70 +502,9 @@ def custom_collate_fn(batch):
     return collated_batch
 
 
-def create_dataloaders(
-    drone_data_root: str,
-    satellite_data_root: str,
-    train_scene_ids: Optional[List[str]] = None,
-    val_scene_ids: Optional[List[str]] = None,
-    batch_size: int = 4,
-    num_workers: int = 4,
-    num_sample_images: int = 20,
-    drone_image_size: Tuple[int, int] = (512, 512),
-    satellite_image_size: Tuple[int, int] = (512, 512),
-) -> Tuple[DataLoader, DataLoader]:
-    """
-    创建训练和验证数据加载器
-
-    Args:
-        drone_data_root: 无人机数据根目录
-        satellite_data_root: 卫星数据根目录
-        train_scene_ids: 训练集场景ID列表
-        val_scene_ids: 验证集场景ID列表
-        batch_size: 批大小
-        num_workers: 数据加载工作线程数
-        num_sample_images: 每个场景采样的无人机图像数量
-        drone_image_size: 无人机图像大小
-        satellite_image_size: 卫星图像大小
-
-    Returns:
-        (train_loader, val_loader)
-    """
-    train_dataset = SCVTAttentionFusionDataset(
-        drone_data_root=drone_data_root,
-        satellite_data_root=satellite_data_root,
-        scene_ids=train_scene_ids,
-        num_sample_images=num_sample_images,
-        drone_image_size=drone_image_size,
-        satellite_image_size=satellite_image_size,
-        augment=True,
-        normalize=True,
-    )
-
-    val_dataset = SCVTAttentionFusionDataset(
-        drone_data_root=drone_data_root,
-        satellite_data_root=satellite_data_root,
-        scene_ids=val_scene_ids,
-        num_sample_images=num_sample_images,
-        drone_image_size=drone_image_size,
-        satellite_image_size=satellite_image_size,
-        augment=False,
-        normalize=True,
-    )
-
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers,
-        collate_fn=custom_collate_fn,
-    )
-
-    val_loader = DataLoader(
-        val_dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=num_workers,
-        collate_fn=custom_collate_fn,
-    )
-
-    return train_loader, val_loader
+# 导出所有公开API
+__all__ = [
+    'SCVTAttentionFusionDataset',
+    'custom_collate_fn',
+    'create_dataloaders'
+]

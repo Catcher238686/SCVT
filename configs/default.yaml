@@ -1,0 +1,82 @@
+# S-CVT Attention Fusion 默认配置文件
+# 所有训练参数都集中在此文件中，便于管理和调整
+
+# 数据配置
+data:
+  drone_data_root: "/data/wangcheng/dataset/university-test/D"
+  satellite_data_root: "/data/wangcheng/dataset/university-test/S"
+  train_scene_ids: null
+  val_scene_ids: null
+  drone_image_size: [384, 384]
+  satellite_image_size: [384, 384]
+  num_sample_images: 10
+  num_workers: 2
+  pin_memory: true
+  prefetch_factor: 1
+
+# 模型配置
+model:
+  num_classes: 2
+  model_dim: 128
+  
+  # BEV配置
+  bev:
+    bev_height: 80
+    bev_width: 80
+    h_meters: 100.0
+    w_meters: 100.0
+    sigma: 1.0
+    offset: 0.0
+    decoder_blocks: [2, 2]
+  
+  # 跨视角注意力配置
+  cross_view:
+    qkv_bias: false
+    heads: 4
+    dim_head: 32
+    skip: true
+  
+  # 融合配置
+  fusion:
+    sat_dim: 2048
+    fusion_dim: 256
+  
+  # Mask2Former配置
+  mask2former:
+    hidden_dim: 128
+    num_layers: 3
+  
+  # 稀疏注意力配置
+  sparse:
+    use_sparse: true
+    sparse_ratio: 0.05
+
+# 训练配置
+training:
+  batch_size: 1
+  num_epochs: 50
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  warmup_epochs: 5
+  gradient_accumulation_steps: 8
+  gradient_clip_norm: 1.0
+  cuda_empty_cache_interval: 10
+  save_interval: 5
+  resume: null
+  
+  # 分布式训练
+  distributed:
+    use_ddp: true
+    use_fsdp: false
+    sharding_strategy: "SHARD_GRAD_OP"
+  
+  # 混合精度
+  mixed_precision:
+    enabled: false
+    use_cpu_offload: false
+
+# 路径配置
+paths:
+  checkpoint_dir: "/data/wangcheng/cvt-checkpoints/scvt_attention_fusion"
+  log_dir: "logs/scvt_attention_fusion"
+  config_dir: "configs"
