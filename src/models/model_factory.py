@@ -147,14 +147,40 @@ def create_scvt_model(config: Dict, use_sparse: bool = True, sparse_ratio: float
         pretrained=True,
         output_dim=config['model']['fusion']['sat_dim']
     )
-    
-    # 配置融合参数
-    fusion_config = {
-        'sat_dim': config['model']['fusion']['sat_dim'],
-        'fusion_dim': config['model']['fusion']['fusion_dim'],
-    }
-    
-    # 创建模型
+
+    # 配置融合参数 - 使用改进的融合模块
+    # ✅ 新增：支持改进型融合（如果配置中指定）
+    use_improved_fusion = False
+    if 'improved_fusion' in config and config['improved_fusion'].get('type') == 'improved_bev_satellite':
+        use_improved_fusion = True
+
+    if use_improved_fusion:
+        # 使用改进的融合模块
+        fusion_config = {
+            'bev_dim': config['improved_fusion']['bev_dim'],
+            'fusion_dim': config['improved_fusion']['bev_dim'],
+            'sat_dim': config['improved_fusion']['sat_dim'],
+            'output_dim': config['improved_fusion']['output_dim'],
+            'fusion_resolution': config['improved_fusion']['fusion_resolution'],
+            'output_size': config['improved_fusion']['output_size'],
+            'num_heads': config['improved_fusion']['num_heads'],
+            # 空间映射配置
+            'bev_size': config['model']['bev']['bev_height'],
+            'bev_h_meters': config['spatial_mapping']['bev']['h_meters'],
+            'bev_w_meters': config['spatial_mapping']['bev']['w_meters'],
+            'sat_h_meters': config['spatial_mapping']['satellite']['h_meters'],
+            'sat_w_meters': config['spatial_mapping']['satellite']['w_meters'],
+            'sat_size': config['data']['satellite_image_size'][0],
+            'center_offset': config['spatial_mapping']['satellite_roi_in_bev']['center_offset'],
+        }
+    else:
+        # 使用原始融合模块（保持向后兼容）
+        fusion_config = {
+            'sat_dim': config['model']['fusion']['sat_dim'],
+            'fusion_dim': config['model']['fusion']['fusion_dim'],
+        }
+
+    # 创建模型 - 输出分辨率为卫星图像分辨率
     model = SCVTAttentionFusion(
         backbone=backbone,
         cross_view=cross_view_config,
@@ -165,12 +191,14 @@ def create_scvt_model(config: Dict, use_sparse: bool = True, sparse_ratio: float
         dim=config['model']['model_dim'],
         middle=[2, 2, 2, 2],
         scale=1.0,
-        output_size=config['data']['drone_image_size'],
+        output_size=tuple(config['data']['satellite_image_size']),  # 卫星分辨率
         use_sparse=use_sparse,
         sparse_ratio=sparse_ratio,
         # 优化参数：减小Mask2Former容量
         mask2former_hidden_dim=config['model']['mask2former']['hidden_dim'],
         mask2former_num_layers=config['model']['mask2former']['num_layers'],
+        use_improved_fusion=use_improved_fusion,  # 传递融合方式
     )
-    
+
     return model
+

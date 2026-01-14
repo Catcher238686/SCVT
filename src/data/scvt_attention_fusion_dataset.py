@@ -135,6 +135,34 @@ class SCVTAttentionFusionDataset(Dataset):
             prob = v_flip_cfg.get('probability', 0.5)
             aug_transforms.append(T.RandomVerticalFlip(p=prob))
 
+        # 旋转
+        rotation_cfg = self.augmentation_config.get('rotation', {})
+        if rotation_cfg.get('enabled', True):
+            prob = rotation_cfg.get('probability', 0.5)
+            degrees = rotation_cfg.get('degrees', [-30, 30])
+            aug_transforms.append(
+                T.RandomApply(
+                    [T.RandomRotation(degrees=degrees)],
+                    p=prob
+                )
+            )
+
+        # 缩放
+        scaling_cfg = self.augmentation_config.get('scaling', {})
+        if scaling_cfg.get('enabled', True):
+            prob = scaling_cfg.get('probability', 0.5)
+            scale_range = scaling_cfg.get('scale_range', [0.8, 1.2])
+            aug_transforms.append(
+                T.RandomApply(
+                    [T.RandomResizedCrop(
+                        size=self.drone_image_size,
+                        scale=scale_range,
+                        ratio=(0.9, 1.1)
+                    )],
+                    p=prob
+                )
+            )
+
         # 颜色抖动
         cj_cfg = self.augmentation_config.get('color_jitter', {})
         if cj_cfg.get('enabled', True):

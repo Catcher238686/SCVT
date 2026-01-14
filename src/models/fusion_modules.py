@@ -1,7 +1,8 @@
 """
-融合模块和分割头
+Mask2Former分割头
 
-包含SatelliteFusion和Mask2FormerHead类
+用于实例分割的Transformer-based分割头
+支持可配置的输出分辨率
 """
 
 import torch
@@ -10,56 +11,7 @@ import torch.nn.functional as F
 from typing import Dict, List, Optional, Tuple
 
 
-class SatelliteFusion(nn.Module):
-    """
-    卫星图像融合模块
-
-    简单的卫星-BEV融合，通过特征相加或拼接
-    """
-    def __init__(
-        self,
-        bev_dim: int,
-        sat_dim: int,
-        output_dim: int,
-    ):
-        super().__init__()
-
-        # 特征维度对齐
-        self.bev_proj = nn.Conv2d(bev_dim, output_dim, 1)
-        self.sat_proj = nn.Conv2d(sat_dim, output_dim, 1)
-
-        # 融合
-        self.fusion = nn.Sequential(
-            nn.Conv2d(output_dim * 2, output_dim, 3, padding=1, bias=False),
-            nn.BatchNorm2d(output_dim),
-            nn.ReLU(inplace=True)
-        )
-
-    def forward(self, bev_feat, sat_feat):
-        """融合BEV和卫星特征"""
-        bev_proj = self.bev_proj(bev_feat)
-        sat_proj = self.sat_proj(sat_feat)
-
-        # 确保分辨率一致
-        if bev_proj.shape[-2:] != sat_proj.shape[-2:]:
-            sat_proj = F.interpolate(
-                sat_proj,
-                size=bev_proj.shape[-2:],
-                mode='bilinear',
-                align_corners=False
-            )
-
-        fused = torch.cat([bev_proj, sat_proj], dim=1)
-        return self.fusion(fused)
-
-
 class Mask2FormerHead(nn.Module):
-    """
-    Mask2Former分割头
-
-    用于实例分割的Transformer-based分割头
-    支持可配置的输出分辨率
-    """
     def __init__(
         self,
         in_channels: int,

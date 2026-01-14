@@ -105,9 +105,9 @@ class SparseAttentionFunction(torch.autograd.Function):
         # 输出 = attention weights @ selected values
         output = torch.einsum('bqa,bqad->bqd', attn_sparse, v_gathered)  # (b·heads, q_len, d)
 
-        # 只保存必要的张量用于backward
-        # 不保存q, k, v以节省内存 - 使用checkpoint时会重新计算
-        ctx.save_for_backward(attn_sparse, topk_idx, topk_scores, v_gathered)
+        # 保存用于backward的张量
+        # 关键：需要保存q和k用于计算梯度
+        ctx.save_for_backward(q, k, v, attn_sparse, topk_idx, topk_scores, v_gathered)
         ctx.scale = scale
         ctx.sparse_ratio = sparse_ratio
         ctx.n_heads = n_heads
@@ -122,24 +122,78 @@ class SparseAttentionFunction(torch.autograd.Function):
     @staticmethod
     def backward(ctx, grad_output):
         """
-        反向传播：计算梯度（兼容FSDP）
+        反向传播：完整的梯度计算
 
-        关键点：返回完整梯度张量（即使某些梯度为None）
-        这样FSDP可以正确处理梯度分片
+        计算步骤：
+        1. 对attention output的梯度分解为对v和attention权重的梯度
+        2. 对attention权重应用softmax反向
+        3. 将梯度反向传播到q和k
         """
-        attn_sparse, topk_idx, topk_scores, v_gathered = ctx.saved_tensors
+        q, k, v, attn_sparse, topk_idx, topk_scores, v_gathered = ctx.saved_tensors
+        scale = ctx.scale
+        attend_k = ctx.attend_k
+        d = ctx.d
+        q_len = ctx.q_len
+        k_len = ctx.k_len
+        n = ctx.n
 
         # grad_output: (b·heads, q_len, d)
-        # 我们计算对v_gathered的梯度
-        # 这是后向传播中最重要的部分
+        b_heads = grad_output.shape[0]
+        nk_len = n * k_len
 
-        # 对v_gathered的梯度
+        # ========== 1. 对v_gathered的梯度 ==========
         grad_v_gathered = torch.einsum('bqd,bqa->bqad', grad_output, attn_sparse)
 
-        # 返回梯度
-        # 注意：q, k, v 的梯度设为None，因为我们使用了稀疏选择
-        # 这避免了计算完整的Q、K、V梯度矩阵
-        return None, None, None, None, None, None
+        # 将梯度反向传播回完整的v张量 (b·heads, n*k_len, d)
+        # 使用scatter_add_累加梯度，因为多个query位置可能指向同一个v元素
+        grad_v = torch.zeros(b_heads, nk_len, d, dtype=grad_output.dtype, device=grad_output.device)
+
+        # grad_v_gathered: (b·heads, q_len, attend_k, d)
+        # topk_idx: (b·heads, q_len, attend_k)
+
+        # 对每个batch和head
+        for b_idx in range(b_heads):
+            for q_idx in range(q_len):
+                for ak_idx in range(attend_k):
+                    v_idx = topk_idx[b_idx, q_idx, ak_idx].item()
+                    grad_v[b_idx, v_idx, :] += grad_v_gathered[b_idx, q_idx, ak_idx, :]
+
+        # ========== 2. 对attention权重的梯度（softmax前） ==========
+        # grad_attn_sparse = grad_output @ v_gathered^T
+        grad_attn_sparse = torch.einsum('bqd,bqad->bqa', grad_output, v_gathered)
+
+        # softmax反向：d(softmax)/d(input) = softmax * (d(output) - d(output)·softmax)
+        grad_scores = attn_sparse * (grad_attn_sparse - (grad_attn_sparse * attn_sparse).sum(dim=-1, keepdim=True))
+
+        # ========== 3. 对q和k的梯度 ==========
+        # 现在需要反向传播grad_scores通过topk和attention计算
+        # 但由于topk操作，我们只有选中的top-k key的梯度
+
+        # 构造完整的分数梯度矩阵（初始化为零）
+        grad_scores_full = torch.zeros(b_heads, q_len, nk_len, dtype=grad_scores.dtype, device=grad_scores.device)
+
+        # 将topk梯度分散到完整位置
+        topk_idx_expanded = topk_idx.unsqueeze(-1)  # (b·heads, q_len, attend_k, 1)
+        grad_scores_full.scatter_(
+            2,
+            topk_idx_expanded.expand(-1, -1, -1, 1).squeeze(-1),
+            grad_scores
+        )
+
+        # 转换回 (b·heads, n, q_len, k_len) 的形状进行分块反向
+        # 注意：grad_scores_full的形状是 (b·heads, q_len, n*k_len)
+        grad_scores_reshaped = rearrange(grad_scores_full, 'b Q (n K) -> b n Q K', n=n, K=k_len)
+
+        # 对q和k的梯度
+        grad_q = scale * torch.einsum('b n Q K, b n K d -> b n Q d', grad_scores_reshaped, k)
+        grad_k = scale * torch.einsum('b n Q K, b n Q d -> b n K d', grad_scores_reshaped, q)
+
+        # 梯度标量参数为None
+        grad_scale = None
+        grad_sparse_ratio = None
+        grad_n_heads = None
+
+        return grad_q, grad_k, grad_v, grad_scale, grad_sparse_ratio, grad_n_heads
 
 
 class SparseMultiViewAttention(nn.Module):

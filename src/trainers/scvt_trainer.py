@@ -336,6 +336,8 @@ class SCVTTrainer:
                 class_logits = output['class_logits']  # (b, num_queries, num_classes+1)
             
             # 调整掩码大小以匹配输出
+            # 注意：方案B中，掩码输出在卫星空间（512×512），GT标注也是512×512
+            # 只需要在特殊情况下才需要插值
             if masks.shape[2:] != segmentation_mask.shape[1:]:
                 segmentation_mask = F.interpolate(
                     segmentation_mask.unsqueeze(1).float(),
@@ -435,7 +437,7 @@ class SCVTTrainer:
         class_targets = torch.tensor(class_targets, dtype=torch.long, device=self.device)
         
         # 确保标签数量与logits一致
-        class_weights = torch.tensor([0.1, 1.0, 1.0][:num_cls], device=self.device)
+        class_weights = torch.tensor([0.1, 1.0, 1.0][:num_cls], dtype=class_logits.dtype, device=self.device)
         return F.cross_entropy(class_logits_flat, class_targets, weight=class_weights)
     
     @torch.no_grad()
@@ -477,6 +479,7 @@ class SCVTTrainer:
                 class_logits = output['class_logits']  # (b, num_queries, num_classes+1)
             
             # 调整掩码大小
+            # 方案B：掩码输出在卫星空间，与GT标注对齐
             if masks.shape[2:] != segmentation_mask.shape[1:]:
                 segmentation_mask = F.interpolate(
                     segmentation_mask.unsqueeze(1).float(),

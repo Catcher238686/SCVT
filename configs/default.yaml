@@ -1,4 +1,4 @@
-# S-CVT Attention Fusion 默认配置文件
+# S-CVT Attention Fusion 默认配置文件 - 方案B（卫星主体）
 # 所有训练参数都集中在此文件中，便于管理和调整
 
 # 数据配置
@@ -9,8 +9,8 @@ data:
   satellite_data_root_test: "/data/wangcheng/dataset/university-test/S-test"
   train_scene_ids: null
   val_scene_ids: null
-  drone_image_size: [384, 384]
-  satellite_image_size: [512, 512]
+  drone_image_size: [384, 384]        # 无人机图像分辨率（用于编码）
+  satellite_image_size: [512, 512]    # 卫星图像分辨率（主分割空间）
   num_sample_images: 15
   num_workers: 2
   pin_memory: true
@@ -26,6 +26,14 @@ data:
     vertical_flip:
       enabled: true
       probability: 0.5               # 50%概率竖直翻转
+    rotation:
+      enabled: true
+      probability: 0.5               # 50%概率应用旋转
+      degrees: [-30, 30]             # 旋转角度范围（度）
+    scaling:
+      enabled: true
+      probability: 0.5               # 50%概率应用缩放
+      scale_range: [0.8, 1.2]        # 缩放范围
     # 颜色变换
     color_jitter:
       enabled: true
@@ -42,8 +50,8 @@ data:
 # 模型配置
 model:
   num_classes: 2
-  model_dim: 128
-  
+  model_dim: 128                      # BEV特征维度
+
   # BEV配置
   bev:
     bev_height: 80
@@ -53,28 +61,64 @@ model:
     sigma: 1.0
     offset: 0.0
     decoder_blocks: [2, 2]
-  
+
   # 跨视角注意力配置
   cross_view:
     qkv_bias: false
     heads: 4
     dim_head: 32
     skip: true
-  
-  # 融合配置
+
+  # 融合配置 - 方案B（卫星主体，BEV补充）
   fusion:
-    sat_dim: 2048
-    fusion_dim: 256
-  
-  # Mask2Former配置
+    sat_dim: 2048                   # 卫星特征维度（来自ResNet layer4）
+    fusion_dim: 256                 # 中间融合维度
+    # 注意：最终输出维度 = 256（由ImprovedBEVSatelliteFusion自动计算）
+
+  # Mask2Former配置 - 输出分辨率为卫星分辨率
   mask2former:
-    hidden_dim: 128
-    num_layers: 3
-  
+    hidden_dim: 256
+    num_layers: 9
+
   # 稀疏注意力配置
   sparse:
     use_sparse: true
     sparse_ratio: 0.05
+
+# 新增：空间映射配置（BEV-卫星协调对齐）
+spatial_mapping:
+  # BEV 空间定义
+  bev:
+    h_meters: 100.0
+    w_meters: 100.0
+    h_pixels: 80
+    w_pixels: 80
+    resolution: 1.25              # meters/pixel = 100/80
+
+  # 卫星空间定义
+  # ⚠️ 重要：这些参数需要根据你的实际数据调整！
+  # 当前假设卫星覆盖范围为 64m × 64m（基于"卫星覆盖 < BEV"的信息）
+  satellite:
+    h_meters: 64.0                # 卫星物理覆盖高度（米）← 根据数据调整
+    w_meters: 64.0                # 卫星物理覆盖宽度（米）← 根据数据调整
+    h_pixels: 512
+    w_pixels: 512
+    resolution: 0.125             # meters/pixel = 64/512
+
+  # 卫星在 BEV 中的位置映射
+  satellite_roi_in_bev:
+    center_offset: [0.0, 0.0]     # 中心偏移（米）- 假设中心对齐
+    scale_factor: 0.64            # 缩放因子 = 64/100
+
+# 改进的融合配置
+improved_fusion:
+  type: "improved_bev_satellite"  # 使用改进的融合模块
+  fusion_resolution: 256           # 融合时的分辨率（而不是512）
+  bev_dim: 128                     # BEV输入维度
+  sat_dim: 512                     # 卫星特征维度（降采样后）
+  output_dim: 256                  # 融合输出维度
+  num_heads: 8                     # 注意力头数
+  output_size: 512                 # 最终输出分辨率
 
 # 训练配置
 training:
@@ -83,25 +127,41 @@ training:
   learning_rate: 0.001
   weight_decay: 0.0001
   warmup_epochs: 5
-  gradient_accumulation_steps: 8
+  gradient_accumulation_steps: 4    # 减小从8到4，避免显存堆积
   gradient_clip_norm: 1.0
-  cuda_empty_cache_interval: 10
+  cuda_empty_cache_interval: 5      # 更频繁清理缓存（从10到5）
   save_interval: 5
   resume: null
-  
+
   # 分布式训练
   distributed:
     use_ddp: true
     use_fsdp: false
     sharding_strategy: "SHARD_GRAD_OP"
-  
+
   # 混合精度
   mixed_precision:
-    enabled: false
+    enabled: true
     use_cpu_offload: false
 
 # 路径配置
 paths:
-  checkpoint_dir: "/data/wangcheng/cvt-checkpoints/scvt_attention_fusion"
-  log_dir: "logs/scvt_attention_fusion"
+  checkpoint_dir: "/data/wangcheng/cvt-checkpoints/scvt_attention_fusion_v2"
+  log_dir: "logs/scvt_attention_fusion_v2"
   config_dir: "configs"
+
+# 架构说明
+# 方案B（卫星主体）- 改进版本：
+# - 无人机多视角 (384x384) → CVT编码 → BEV特征 (80x80, 128维)
+# - BEV特征上采样 (80x80 → 256x256, 整数倍×3.2)
+# - 卫星图像 (512x512) → ResNet编码 → 卫星特征 (512x512, 2048维)
+# - 卫星特征降采样到融合分辨率 (256x256)
+# - 改进的融合模块：在256x256进行交叉注意力融合（而不是512x512）
+# - 最终上采样到输出分辨率 (512x512)
+# - Mask2Former分割头：输出 512x512 分割掩码（卫星空间）
+#
+# 主要改进：
+# - ✅ 避免非整数倍上采样（从6.4× → 3.2×）
+# - ✅ 在中间分辨率融合（减少插值伪影）
+# - ✅ 显式的物理空间映射（清晰的几何关系）
+# - ✅ 更好地保留细节（减少插值链）
